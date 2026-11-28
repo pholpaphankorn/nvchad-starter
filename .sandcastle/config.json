@@ -2,5 +2,5 @@
   "forge": "github",
   "repository": "pholpaphankorn/nvchad-starter",
   "install": "",
-  "verify": ""
+  "verify": "for test in tests/*.lua; do nvim --headless -u NONE -l \"$test\" || exit $?; done"
 }
