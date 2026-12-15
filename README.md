@@ -144,7 +144,8 @@ files (including JSX/TSX), or when using a debug shortcut.
 
 Start Neovim from your Python project's root directory (`cd /path/to/project &&
 nvim main.py`), or use `:cd /path/to/project` inside Neovim. That directory is
-the program's working directory. The interpreter is selected in this order:
+the program's working directory and is added to `PYTHONPATH`, so a script in a
+subfolder can `import package.module` from the project root. The interpreter is selected in this order:
 
 1. An activated virtual environment (`VIRTUAL_ENV`, then `CONDA_PREFIX`). Activate
    it in your shell **before** starting Neovim.

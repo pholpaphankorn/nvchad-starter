@@ -75,9 +75,13 @@ local function exercise(dap)
   end
 end
 
+-- Neovim searches the runtime path before package.path, so an installed config would shadow this checkout.
+vim.opt.runtimepath:prepend(vim.fn.getcwd())
 package.path = "./lua/?.lua;./lua/?/init.lua;" .. package.path
 local before = load_config(baseline)
 local expected = snapshot(before)
+-- Intentional change after 3b2abf5: scripts import from the project root.
+expected.configurations.python[1].env = { PYTHONPATH = "${workspaceFolder}" }
 exercise(before)
 local after = load_config()
 assert(real_vim.deep_equal(expected, snapshot(after)), "registrations changed")

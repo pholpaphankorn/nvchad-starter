@@ -37,6 +37,8 @@ dap.configurations.python = {
     name = "Python: current file",
     program = "${file}",
     cwd = "${workspaceFolder}",
+    -- A script run puts only its own folder on sys.path; the project root is the import root for the language server and VS Code launch.json.
+    env = { PYTHONPATH = "${workspaceFolder}" },
     pythonPath = python_path,
     console = "integratedTerminal",
     justMyCode = true,
