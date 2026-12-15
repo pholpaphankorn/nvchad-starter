@@ -392,7 +392,7 @@ no `-g` and shows no source.
 
 ### First session on frmcs-dmi
 
-1. `cd ~/Documents/frmcs-dmi && nvim modules/gateway_core/src/transport.cpp`.
+1. `cd path/to/frmcs-dmi && nvim modules/gateway_core/src/transport.cpp`.
 2. `Space c c`: configures `build/` and restarts `clangd`, which then reads `build/compile_commands.json`.
 3. `Space c t`: builds and runs the five CTest tests. Open the quickfix list with `:copen` if a failure was reported.
 4. `Space d b` on a line, then `Space d c` and **C++: debug a CTest test**.

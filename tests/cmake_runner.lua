@@ -237,7 +237,8 @@ check(
 
 -- Space c r starts the program with split arguments, no shell involved.
 vim.cmd "only"
-cmake.run_program(dir, dir .. "/build/app", "one  two")
+-- A shell would read the quotes as one argument; the documented rule splits on spaces, so the program sees two.
+cmake.run_program(dir, dir .. "/build/app", "'one two'")
 check(
   vim.wait(10000, function()
     return table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), "\n"):find("args 2", 1, true) ~= nil
