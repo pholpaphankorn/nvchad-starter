@@ -8,7 +8,11 @@ local M = {}
 -- Adapter types and the exception filters each one offers when the user asks to
 -- pause on every raised exception. js-debug defaults to no pause at all, so it
 -- gets "uncaught" explicitly; debugpy already pauses on uncaught exceptions.
+-- codelldb's own default is cpp_throw, which pauses on every caught throw too,
+-- so it gets no filters: asserts, uncaught throws and crashes still stop.
 local ADAPTERS = {
+  codelldb = { raised = { "cpp_throw" }, default = {} },
+  lldb = { raised = { "cpp_throw" }, default = {} },
   debugpy = { raised = { "raised", "uncaught" }, default = "default" },
   python = { raised = { "raised", "uncaught" }, default = "default" },
   ["pwa-node"] = { raised = { "all" }, default = { "uncaught" } },
@@ -90,10 +94,26 @@ local function close_float()
   float_win = nil
 end
 
-local function is_user_frame(frame)
+local NATIVE = { codelldb = true, lldb = true }
+
+-- Native frames come from system libraries and the C++ runtime as well as the
+-- program, so only files under the project's CMake root count.
+local function project_root(session)
+  local config = session.config
+  local anchor = config.program or config.cwd
+  local cmake = require "configs.cmake"
+  local root = (type(anchor) == "string" and cmake.root(anchor)) or vim.fn.getcwd()
+  return vim.uv.fs_realpath(root) or root
+end
+
+local function is_user_frame(frame, root)
   local path = frame.source and frame.source.path
   if not path or path:find "^<" or frame.presentationHint == "label" then
     return false
+  end
+  if root then
+    local real = vim.uv.fs_realpath(path)
+    return real ~= nil and real:sub(1, #root + 1) == root .. "/"
   end
   if frame.source.presentationHint == "deemphasize" or path:find("/node_modules/", 1, true) then
     return false
@@ -150,6 +170,55 @@ local function open_float(lines, title)
   vim.wo[float_win].winhighlight = "NormalFloat:DiagnosticVirtualTextError,FloatBorder:DiagnosticError"
 end
 
+-- The adapter reports only "signal SIGABRT" for an assert or an uncaught throw;
+-- the program's own message is in the terminal output.
+---@param record table
+---@return string? type_name, string? message
+local function program_failure(record)
+  local buf = terminal_buffer(record)
+  if not buf then
+    return nil
+  end
+  local raw = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+  -- A terminal splits a long line at its width; rejoin rows that fill the whole width.
+  local width = 0
+  for _, line in ipairs(raw) do
+    width = math.max(width, #line)
+  end
+  local lines = {}
+  local carry = false
+  for _, line in ipairs(raw) do
+    if carry then
+      lines[#lines] = lines[#lines] .. line
+    else
+      table.insert(lines, line)
+    end
+    carry = #line == width and width > 0
+  end
+  for i = #lines, 1, -1 do
+    local line = lines[i]
+    local type_name, message = line:match "libc%+%+abi: terminating due to uncaught exception of type (.-): (.*)$"
+    if not type_name then
+      type_name = line:match "libc%+%+abi: terminating due to uncaught exception of type (%S+)"
+      message = type_name and ""
+    end
+    if not type_name then
+      -- libstdc++: terminate called after throwing an instance of 'T' / what():  msg
+      type_name = line:match "terminate called after throwing an instance of '([^']+)'"
+      if type_name then
+        message = (lines[i + 1] or ""):match "what%(%):%s*(.*)$" or ""
+      end
+    end
+    if type_name then
+      return type_name, vim.trim(message)
+    end
+    message = line:match "Assertion failed: (.*)$" or line:match "Assertion (`.-) failed"
+    if message then
+      return "Assertion failed", vim.trim(message)
+    end
+  end
+end
+
 local function show_report(report)
   open_float(M.report_lines(report), "Exception  (q closes)")
 end
@@ -157,9 +226,15 @@ end
 local function on_exception(session, body)
   local record = record_for(session)
   local thread_id = body.threadId
+  local native = NATIVE[session.config.type]
   session:request("exceptionInfo", { threadId = thread_id }, function(err, info)
     if err or not info then
-      return
+      -- A stop at __cxa_throw is a breakpoint, not an exception event, so the
+      -- adapter may have no exception to describe.
+      if not native then
+        return
+      end
+      info = { description = body.description or "C++ exception thrown" }
     end
     local details = info.details or {}
     local report = {
@@ -172,17 +247,35 @@ local function on_exception(session, body)
       stack_trace = details.stackTrace,
       frames = {},
     }
+    local root = native and project_root(session) or nil
     session:request("stackTrace", { threadId = thread_id, levels = 30 }, function(_, trace)
       for _, frame in ipairs(trace and trace.stackFrames or {}) do
-        if is_user_frame(frame) then
-          table.insert(report.frames, { path = frame.source.path, line = frame.line, name = frame.name })
+        if is_user_frame(frame, root) then
+          table.insert(report.frames, { path = frame.source.path, line = frame.line, name = frame.name, frame = frame })
         end
       end
-      last_report = { kind = "exception", report = report, session_id = record.id }
-      record.has_report = true
-      vim.schedule(function()
+      local function publish()
+        last_report = { kind = "exception", report = report, session_id = record.id }
+        record.has_report = true
+        -- Land on the first project frame rather than inside the runtime (native sessions only).
+        local first = report.frames[1]
+        if native and first and session.current_frame and session.current_frame.id ~= first.frame.id then
+          session:_frame_set(first.frame)
+        end
         show_report(report)
-      end)
+      end
+      if native then
+        -- The terminal receives the program's last words a moment after the stop.
+        vim.defer_fn(function()
+          local type_name, message = program_failure(record)
+          if type_name then
+            report.type_name, report.message = type_name, message
+          end
+          publish()
+        end, 300)
+      else
+        vim.schedule(publish)
+      end
     end)
   end)
 end
@@ -240,6 +333,15 @@ function M.setup()
     set_state(session, state)
     if state == "exception" then
       on_exception(session, body)
+    elseif NATIVE[session.config.type] and body.reason == "breakpoint" and body.threadId then
+      -- With the cpp_throw filter on, codelldb stops at __cxa_throw as a plain breakpoint.
+      session:request("stackTrace", { threadId = body.threadId, levels = 1 }, function(_, trace)
+        local top = trace and trace.stackFrames and trace.stackFrames[1]
+        if top and top.name:find("__cxa_throw", 1, true) then
+          set_state(session, "exception")
+          on_exception(session, body)
+        end
+      end)
     end
   end
   after.event_exited[key] = function(session, body)

@@ -12,5 +12,9 @@ return {
     "prettier",
     "debugpy",
     "js-debug-adapter",
+    "clangd",
+    "clang-format",
+    "codelldb",
+    "neocmakelsp",
   },
 }

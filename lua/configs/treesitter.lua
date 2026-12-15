@@ -13,5 +13,8 @@ return {
     "css",
     "markdown",
     "markdown_inline",
+    "c",
+    "cpp",
+    "cmake",
   },
 }

@@ -1,7 +1,7 @@
 return {
   {
     "mfussenegger/nvim-dap",
-    ft = { "python", "javascript", "javascriptreact", "typescript", "typescriptreact" },
+    ft = { "python", "javascript", "javascriptreact", "typescript", "typescriptreact", "c", "cpp" },
     cmd = {
       "DapContinue",
       "DapToggleBreakpoint",

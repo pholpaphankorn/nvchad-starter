@@ -14,6 +14,7 @@ local function load_config(source)
   package.loaded["configs.dap"] = nil
   package.loaded["configs.dap.python"] = nil
   package.loaded["configs.dap.javascript"] = nil
+  package.loaded["configs.dap.cpp"] = nil
   vim = setmetatable({
     env = {},
     fn = {
@@ -84,7 +85,11 @@ local expected = snapshot(before)
 expected.configurations.python[1].env = { PYTHONPATH = "${workspaceFolder}" }
 exercise(before)
 local after = load_config()
-assert(real_vim.deep_equal(expected, snapshot(after)), "registrations changed")
+-- C and C++ debugging is registered by configs.dap.cpp; tests/dap_cpp.lua owns its checks.
+local actual = snapshot(after)
+for _, key in ipairs { "codelldb", "lldb" } do actual.adapters[key] = nil end
+for _, key in ipairs { "c", "cpp" } do actual.configurations[key] = nil end
+assert(real_vim.deep_equal(expected, actual), "registrations changed")
 exercise(after)
 vim = real_vim
 print "DAP registration and callbacks match baseline"
