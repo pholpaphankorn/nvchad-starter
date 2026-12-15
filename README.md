@@ -28,7 +28,8 @@ can restore the same versions on another computer. See the [lazy.nvim lockfile g
 
 `lua/configs/mason.lua` lists the tools to install: `lua-language-server`,
 `html-lsp`, `css-lsp`, `basedpyright`, `typescript-language-server`, `eslint-lsp`,
-`stylua`, `ruff`, `prettier`, `debugpy`, and `js-debug-adapter`.
+`stylua`, `ruff`, `prettier`, `debugpy`, `js-debug-adapter`, `clangd`,
+`clang-format`, `codelldb`, and `neocmakelsp`.
 `lua/chadrc.lua` connects this list to NvChad's built-in `:MasonInstallAll`
 command, which installs missing tools when run. No extra installer plugin or
 startup installation is needed. NvChad also detects tools from the LSP,
@@ -323,6 +324,69 @@ from the working directory. Adapter types `pwa-node` and `pwa-chrome`, plus the
 aliases `node` and `chrome`, are configured. Adapter ports are allocated per
 session. See the [JavaScript debugger options](https://github.com/microsoft/vscode-js-debug/blob/main/OPTIONS.md)
 for project-specific launch settings. Use `:DapShowLog` if a session cannot start.
+
+## C and C++
+
+Install the build tools with Homebrew, then run `:MasonInstallAll` and
+`:TSInstallAll` (Mason adds `clangd`, `clang-format`, `codelldb` and
+`neocmakelsp`; the parsers are `c`, `cpp` and `cmake`):
+
+```sh
+brew install cmake boost nlohmann-json cppcheck lcov
+```
+
+This setup is written for CMake projects such as frmcs-dmi (C++17, Boost.Test
+and CTest on Apple clang). Open Neovim from the project, or open any file in it.
+`clangd` and `neocmake` start automatically, and NvChad's LSP keys (`gd`, `gD`,
+`gra`, `grr`) work as for other languages. `clangd` runs with
+`--background-index`, `--fallback-style=none` and `--query-driver` for Apple's
+compilers. It reads `build/compile_commands.json`, so no symlink in the project
+is needed; run `Space c c` once and clangd restarts with the project's flags.
+
+### Build and test
+
+The project root is the top-most `CMakeLists.txt` that calls `project(` between
+the current file and the git root. The shortcuts work from any file in the
+project; outside a CMake project they only say so.
+
+| Keys | Action |
+| --- | --- |
+| `Space c c` | Configure `build/` as Debug with `CMAKE_EXPORT_COMPILE_COMMANDS=ON` |
+| `Space c b` | Build in the background (configures first if needed); compiler errors go to quickfix |
+| `Space c t` | Build, then run `ctest --output-on-failure`; shows "N of M tests passed" and puts compiler, Boost.Test and `assert` failures in quickfix, with the full output in a split |
+| `Space c T` | Build and run the test named after this file: its name without extension, or with `_test` added |
+| `Space c r` | Pick a program in `build/`, type its arguments, run it in a terminal split from the project root |
+| `Space c o` | Switch between header and source |
+
+`Space c h` and `Space c m` keep their NvChad meaning. The code is in
+`lua/configs/cmake.lua`; no plugin is involved. Arguments for `Space c r` and for
+debugging are split on spaces, without shell quoting.
+
+### Formatting
+
+C and C++ are formatted on save, and by `Space f m`, only when a `.clang-format`
+(or `_clang-format`) exists in the file's folder or above it. Without one, nothing
+is formatted: `clang-format`'s fallback style would rewrite most of a project that
+never used it, and the LSP fallback is turned off for C and C++ for the same
+reason. `Space f m` tells you when it skips a file.
+
+### Debugging
+
+`Space d c` offers three C and C++ configurations, all using Mason's `codelldb`
+(also available as `lldb`) with the program in the integrated terminal:
+
+- **C++: debug a CTest test** builds, then debugs this file's test (otherwise asks which).
+- **C++: debug a program in build/** builds, asks for the program and its arguments.
+- **C++: attach to process**.
+
+A failed build stops the launch and leaves the errors in quickfix. The shortcuts
+documented under [Python debugging](#python-debugging) apply. A failed `assert`,
+an uncaught exception or a crash pauses as an exception: the report (`Space d e`)
+shows the program's `Assertion failed` or uncaught exception type and message,
+lists only frames inside the project, and puts the cursor on the first of them.
+`Space d E` additionally pauses at every `throw`, caught or not; by default only
+uncaught failures stop. Debug builds come from `Space c c`: a plain configure has
+no `-g` and shows no source.
 
 ## Adding a debugging language
 
