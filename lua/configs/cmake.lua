@@ -157,14 +157,12 @@ local function scratch(lines, title)
   vim.bo[buf].modifiable = false
 end
 
+-- Disabling and re-enabling the server only stops it: Neovim 0.12 does not
+-- reattach it to buffers that are already open, whereas :lsp restart does.
 local function restart_clangd()
-  if #vim.lsp.get_clients { name = "clangd" } == 0 then
-    return
+  if #vim.lsp.get_clients { name = "clangd" } > 0 then
+    vim.cmd "lsp restart clangd"
   end
-  vim.lsp.enable("clangd", false)
-  vim.defer_fn(function()
-    vim.lsp.enable "clangd"
-  end, 500)
 end
 
 ---@param root string
