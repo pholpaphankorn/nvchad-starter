@@ -16,6 +16,20 @@ M.base46 = {
 	-- },
 }
 
+-- The module reads nothing until nvim-dap has loaded, so Neovim startup is unchanged.
+M.ui = {
+	statusline = {
+		modules = {
+			dap = function()
+				local debug = package.loaded["configs.dap.debug"]
+				return debug and debug.statusline() or ""
+			end,
+		},
+		-- NvChad's default order with the debugger module before diagnostics.
+		order = { "mode", "file", "git", "%=", "lsp_msg", "%=", "dap", "diagnostics", "lsp", "cwd", "cursor" },
+	},
+}
+
 -- M.nvdash = { load_on_startup = true }
 -- M.ui = {
 --       tabufline = {

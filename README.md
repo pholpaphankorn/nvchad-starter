@@ -131,7 +131,8 @@ Use `:Gitsigns toggle_current_line_blame` to toggle it for the current session.
 
 Mason installs `debugpy`, the Python debug adapter. The `nvim-dap` plugin connects
 Neovim to it. This setup uses nvim-dap's built-in console and variable/stack
-viewers, with no additional debugger UI plugins.
+viewers, with no additional debugger UI plugins; an error float and status-line
+module (below) cover exceptions and session state.
 
 Restart Neovim after pulling this configuration and let Lazy install `nvim-dap`.
 On another computer, run `:Lazy restore` and `:MasonInstallAll` first.
@@ -192,7 +193,10 @@ These shortcuts work in normal mode; `<leader>` is `Space`:
 | `<leader>df` | Show stack frames; press Enter on a frame to inspect its caller |
 | `<leader>dr` | Toggle the debug console (REPL) |
 | `<leader>dl` | Run the last debug configuration again |
-| `<leader>dt` | Terminate the debug session |
+| `<leader>dt` | Terminate the debug session (the exception report is kept) |
+| `<leader>de` | Show the latest exception report, or the program's terminal output after a failed exit |
+| `<leader>dE` | Toggle pausing on every raised exception, caught ones included |
+| `<leader>dS` | List debug sessions and focus a live one |
 
 In the console, press `i`, type an expression such as `price * quantity`, then
 press Enter to evaluate it while paused. `.help` lists console commands.
@@ -218,6 +222,32 @@ If the debugger cannot start, check `:Mason` for `debugpy` and run
 `:MasonInstall debugpy` if missing. Use `:DapShowLog` for adapter errors.
 If imports fail, check that Neovim's working directory (`:pwd`) and the chosen
 project environment match your project.
+
+### Exceptions and session status
+
+When the program raises an uncaught exception, the debugger pauses on that line and
+opens a floating report with the exception type and message first, then your own
+code's stack frames. The float does not take the cursor; focus it with `Space d e`
+and close it with `q`. It also closes when execution continues. The report is kept
+after `Space d t` or after the program ends, so `Space d e` reopens it. If a program
+exits with a non-zero code without pausing, `Space d e` opens its terminal output
+instead.
+
+Python (`debugpy`) pauses on uncaught exceptions by default; JavaScript
+(`pwa-node`, `pwa-chrome`) is configured to do the same. `Space d E` also pauses
+on exceptions that are raised and then caught, like ticking both exception boxes in
+VS Code (debugpy `raised`, js-debug `all`). Press it again to go back to uncaught only.
+Both settings apply to running sessions and later ones.
+
+The status line shows the debugger state between the file and diagnostics sections:
+`running`, `paused`, `exception`, or `ended (exit N)`. With several sessions it shows
+counts such as `2 sessions: 1 running, 1 paused`. `Space d S` lists every session of
+this Neovim run, ended ones included (NvChad keeps `Space d s`), and selecting a live one
+focuses it. State comes from nvim-dap listeners in `lua/configs/dap/debug.lua`; the
+status-line module is registered in `lua/chadrc.lua`.
+
+Run `nvim --headless -u NONE -l tests/dap_exceptions.lua` from this directory to check
+this against real `debugpy` and `js-debug-adapter` on crashing programs.
 
 ## JavaScript and TypeScript
 

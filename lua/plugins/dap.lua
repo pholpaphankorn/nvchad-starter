@@ -66,6 +66,27 @@ return {
         desc = "Debug terminate",
       },
       {
+        "<leader>de",
+        function()
+          require("configs.dap.debug").show_last_report()
+        end,
+        desc = "Debug show exception or failed output",
+      },
+      {
+        "<leader>dE",
+        function()
+          require("configs.dap.debug").toggle_raised()
+        end,
+        desc = "Debug toggle pause on raised exceptions",
+      },
+      {
+        "<leader>dS",
+        function()
+          require("configs.dap.debug").pick_session()
+        end,
+        desc = "Debug sessions",
+      },
+      {
         "<leader>dl",
         function()
           require("dap").run_last()
@@ -105,6 +126,7 @@ return {
     },
     config = function()
       require "configs.dap"
+      require("configs.dap.debug").setup()
     end,
   },
 }
