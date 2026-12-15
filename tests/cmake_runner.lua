@@ -45,8 +45,13 @@ end
 local dir = vim.uv.fs_realpath(vim.fn.tempname() .. "_fx") or vim.fn.tempname() .. "_fx"
 vim.fn.mkdir(dir .. "/src", "p")
 vim.fn.mkdir(dir .. "/sub", "p")
+-- Apple's make compares modification times in whole seconds, so each rewrite
+-- gets a strictly later one or the next build would skip the changed file.
+local clock = os.time()
 local function write(path, text)
   vim.fn.writefile(vim.split(text, "\n"), dir .. "/" .. path)
+  clock = clock + 2
+  vim.uv.fs_utime(dir .. "/" .. path, clock, clock)
 end
 vim.fn.mkdir(dir, "p")
 dir = vim.uv.fs_realpath(dir)
@@ -64,6 +69,7 @@ add_executable(widget_test src/widget_test.cpp)
 add_test(NAME widget_test COMMAND widget_test)
 add_executable(bad src/bad.cpp)
 add_test(NAME bad COMMAND bad)
+add_test(NAME my-test.v2 COMMAND widget_test)
 add_subdirectory(sub)
 ]]
 )
@@ -143,6 +149,11 @@ wait_for("Build failed", cmake.cmd_build)
 check(vim.uv.fs_stat(dir .. "/build/compile_commands.json"), "configure exports compile_commands.json")
 local cache = table.concat(vim.fn.readfile(dir .. "/build/CMakeCache.txt"), "\n")
 check(cache:find("CMAKE_BUILD_TYPE:STRING=Debug", 1, true), "configure uses Debug")
+check(
+  noticed "Configured a Debug build" and noticed "build/compile_commands.json",
+  "configure notice: " .. vim.inspect(notices)
+)
+check(noticed "Build failed in", "build failure notice has a duration: " .. vim.inspect(notices))
 local qf = vim.fn.getqflist()
 check(
   #qf >= 1
@@ -153,10 +164,28 @@ check(
   "compile error in quickfix: " .. vim.inspect(qf)
 )
 
+-- A linker error has no file and line to parse, so its output goes to a split instead.
+local function buffer_named(name)
+  for _, buf in ipairs(vim.api.nvim_list_bufs()) do
+    if vim.fs.basename(vim.api.nvim_buf_get_name(buf)) == name then
+      return buf
+    end
+  end
+end
+write("src/main.cpp", "int missing();\nint main() { return missing(); }")
+wait_for("Build failed", cmake.cmd_build)
+local linker = buffer_named "cmake build output"
+check(
+  linker and table.concat(vim.api.nvim_buf_get_lines(linker, 0, -1, false), "\n"):lower():find("undefined", 1, true),
+  "linker output split"
+)
+vim.cmd "silent! only"
+
 -- Space c t: a failed assert and a failed Boost.Test check reach quickfix; the passing test does not.
 write("src/main.cpp", good_main)
 wait_for("tests passed", cmake.cmd_test)
-check(noticed "1 of 3 tests passed", "summary: " .. vim.inspect(notices))
+check(noticed "2 of 4 tests passed", "summary: " .. vim.inspect(notices))
+check(noticed "Build succeeded in", "success notice: " .. vim.inspect(notices))
 qf = vim.fn.getqflist()
 local seen = {}
 for _, item in ipairs(qf) do
@@ -171,10 +200,25 @@ check(
   "Boost.Test failure in quickfix: " .. vim.inspect(qf)
 )
 check(not seen["widget_test.cpp:5"], "passing test adds no entries")
+
+-- A second failing run while the first output split is still open replaces it (no E95) and q closes it.
+wait_for("2 of 4 tests passed", cmake.cmd_test)
+local outputs = 0
+for _, buf in ipairs(vim.api.nvim_list_bufs()) do
+  if vim.fs.basename(vim.api.nvim_buf_get_name(buf)) == "ctest output" then
+    outputs = outputs + 1
+  end
+end
+check(outputs == 1, "one ctest output buffer after two runs, got " .. outputs)
+local windows = #vim.api.nvim_list_wins()
+vim.cmd.normal "q"
+check(#vim.api.nvim_list_wins() == windows - 1, "q closes the output split")
 vim.cmd "silent! only"
 
 -- Space c T: stem or stem_test names the test; unknown names notify.
 vim.cmd.edit(dir .. "/src/widget.cpp")
+wait_for("1 of 1 tests passed", cmake.cmd_test_file)
+vim.cmd.edit(dir .. "/src/my-test.v2.cpp")
 wait_for("1 of 1 tests passed", cmake.cmd_test_file)
 vim.cmd.edit(dir .. "/src/bad.cpp")
 wait_for("0 of 1 tests passed", cmake.cmd_test_file)
@@ -190,6 +234,17 @@ check(
   vim.deep_equal(programs, { "build/app", "build/bad", "build/sub/suite", "build/widget_test" }),
   "programs: " .. vim.inspect(programs)
 )
+
+-- Space c r starts the program with split arguments, no shell involved.
+vim.cmd "only"
+cmake.run_program(dir, dir .. "/build/app", "one  two")
+check(
+  vim.wait(10000, function()
+    return table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), "\n"):find("args 2", 1, true) ~= nil
+  end, 50),
+  "program received two arguments"
+)
+vim.cmd "stopinsert | only!"
 
 -- Output formats from real tools: Apple clang assert and glibc assert.
 local parsed = cmake.parse(

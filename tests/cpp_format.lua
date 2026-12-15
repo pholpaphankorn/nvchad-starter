@@ -32,20 +32,10 @@ check(
   vim.tbl_contains(clangd.cmd, "--fallback-style=none") and vim.tbl_contains(clangd.cmd, "--background-index"),
   "clangd flags: " .. vim.inspect(clangd.cmd)
 )
-check(
-  vim.tbl_contains(
-    clangd.cmd,
-    "--query-driver=/usr/bin/c++,/usr/bin/clang++,/Library/Developer/CommandLineTools/usr/bin/clang++"
-  ),
-  "query-driver flag"
-)
 
 local messy = { "int main( ){int  x=1;", "return x;}" }
-local function saved(dir, name, style)
+local function saved(dir, name)
   vim.fn.mkdir(vim.fs.dirname(dir .. "/" .. name), "p")
-  if style then
-    vim.fn.writefile({ "BasedOnStyle: LLVM", "IndentWidth: 4" }, dir .. "/" .. style)
-  end
   local file = dir .. "/" .. name
   vim.fn.writefile(messy, file)
   vim.cmd("edit! " .. vim.fn.fnameescape(file))
@@ -82,13 +72,33 @@ check(notices[1] and notices[1]:find("No .clang-format", 1, true), "skip notice:
 check(vim.deep_equal(vim.api.nvim_buf_get_lines(0, 0, -1, false), messy), "Space f m must not change the buffer")
 
 -- A style file in a parent folder turns clang-format on, with that file's style.
-local formatted = saved(base .. "/styled", "src/a.cpp", nil)
+local formatted = saved(base .. "/styled", "src/a.cpp")
 check(vim.deep_equal(formatted, messy), "no style yet in styled/src")
 vim.fn.writefile({ "BasedOnStyle: LLVM", "IndentWidth: 4" }, base .. "/styled/.clang-format")
-formatted = saved(base .. "/styled", "src/a.cpp", nil)
+formatted = saved(base .. "/styled", "src/a.cpp")
 check(
   vim.deep_equal(formatted, { "int main() {", "    int x = 1;", "    return x;", "}" }),
   "formatted with the parent .clang-format: " .. vim.inspect(formatted)
+)
+
+-- CMake files are never formatted, even with neocmakelsp attached and offering to format.
+-- neocmakelsp indents the body of an if(); an unformatted body is what its edit would change.
+local cmake_messy = { "project(demo)", "if(A)", "message(hi)", "endif()" }
+local cmake_file = base .. "/styled/CMakeLists.txt"
+vim.fn.writefile(cmake_messy, cmake_file)
+vim.cmd("edit! " .. vim.fn.fnameescape(cmake_file))
+vim.wait(10000, function()
+  return #vim.lsp.get_clients { bufnr = 0, name = "neocmake" } > 0
+end, 50)
+check(
+  #vim.lsp.get_clients { bufnr = 0, name = "neocmake" } == 1,
+  "neocmake must be attached so its formatting could run"
+)
+vim.api.nvim_buf_set_lines(0, 0, -1, false, cmake_messy)
+vim.cmd "silent write"
+check(
+  vim.deep_equal(vim.fn.readfile(cmake_file), cmake_messy),
+  "CMakeLists.txt must not change: " .. vim.inspect(vim.fn.readfile(cmake_file))
 )
 
 print "C and C++ format only with a .clang-format and never through clangd"

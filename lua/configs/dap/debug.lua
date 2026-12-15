@@ -257,9 +257,9 @@ local function on_exception(session, body)
       local function publish()
         last_report = { kind = "exception", report = report, session_id = record.id }
         record.has_report = true
-        -- Land on the first project frame rather than inside the runtime.
+        -- Land on the first project frame rather than inside the runtime (native sessions only).
         local first = report.frames[1]
-        if first and session.current_frame and session.current_frame.id ~= first.frame.id then
+        if native and first and session.current_frame and session.current_frame.id ~= first.frame.id then
           session:_frame_set(first.frame)
         end
         show_report(report)

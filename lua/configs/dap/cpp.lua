@@ -66,10 +66,6 @@ local function launch(name, resolve)
   })
 end
 
-local function split_args(text)
-  return text and vim.split(vim.trim(text), "%s+", { trimempty = true }) or {}
-end
-
 local function pick_test(root)
   local result = await(function(done)
     vim.system({ "ctest", "--test-dir", root .. "/build", "--show-only=json-v1" }, { text = true }, function(res)
@@ -131,7 +127,7 @@ local function pick_program(root)
   if args == nil then
     return nil
   end
-  return { program = program, args = split_args(args), cwd = root }
+  return { program = program, args = cmake.split_args(args), cwd = root }
 end
 
 dap.configurations.cpp = {

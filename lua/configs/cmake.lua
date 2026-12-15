@@ -1,6 +1,8 @@
 -- Configure, build and test a CMake project from Neovim without a plugin.
--- Every command runs through vim.system with an argument list, so paths with
--- spaces need no quoting, and failures land in the quickfix list.
+-- Commands run through vim.system, and the program for Space c r through a
+-- terminal job, always with an argument list, so paths with spaces need no
+-- quoting. Failures land in the quickfix list, with the raw output in a split
+-- when nothing in it can be parsed.
 local M = {}
 
 local BUILD_DIR = "build"
@@ -57,9 +59,10 @@ local function require_root(start)
 end
 
 local function run(root, args, on_exit)
+  local started = vim.uv.hrtime()
   vim.system(args, { cwd = root, text = true }, function(result)
     vim.schedule(function()
-      on_exit(result, (result.stdout or "") .. (result.stderr or ""))
+      on_exit(result, (result.stdout or "") .. (result.stderr or ""), (vim.uv.hrtime() - started) / 1e9)
     end)
   end)
 end
@@ -102,7 +105,7 @@ function M.parse(text, root)
     if file and (kind == "error" or kind == "warning" or kind == "fatal error") then
       add(file, lnum, col, kind == "warning" and "W" or "E", message)
     else
-      -- Boost.Test on Windows-style output: file(line): error: message
+      -- Boost.Test with compilers that report locations as file(line): error: message
       file, lnum, message = line:match "^(%S+)%((%d+)%): error: (.*)$"
       if file then
         add(file, lnum, 0, "E", message)
@@ -136,13 +139,20 @@ local function set_quickfix(root, text, title)
   return #items
 end
 
+-- Buffer names must be unique, so an earlier split with the same title goes first.
 local function scratch(lines, title)
+  for _, existing in ipairs(vim.api.nvim_list_bufs()) do
+    if vim.fs.basename(vim.api.nvim_buf_get_name(existing)) == title then
+      vim.api.nvim_buf_delete(existing, { force = true })
+    end
+  end
   vim.cmd "botright new"
   local buf = vim.api.nvim_get_current_buf()
   vim.bo[buf].buftype = "nofile"
   vim.bo[buf].bufhidden = "wipe"
   vim.bo[buf].swapfile = false
   vim.api.nvim_buf_set_name(buf, title)
+  vim.keymap.set("n", "q", "<cmd>close<CR>", { buffer = buf, nowait = true, desc = "Close output" })
   vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
   vim.bo[buf].modifiable = false
 end
@@ -170,10 +180,17 @@ function M.configure(root, on_done)
     root .. "/" .. BUILD_DIR,
     "-DCMAKE_BUILD_TYPE=Debug",
     "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON",
-  }, function(result, output)
+  }, function(result, output, seconds)
     local ok = result.code == 0
     if ok then
-      notify "Configure finished"
+      notify(
+        ("Configured a Debug build in %s/%s (compile_commands.json at %s) in %.1fs"):format(
+          vim.fn.fnamemodify(root, ":t"),
+          BUILD_DIR,
+          root .. "/" .. BUILD_DIR .. "/compile_commands.json",
+          seconds
+        )
+      )
       if first then
         -- clangd reads compile_commands.json at start and the file did not exist then.
         restart_clangd()
@@ -196,14 +213,21 @@ end
 function M.build(root, on_done)
   local function build()
     notify "Building"
-    run(root, { "cmake", "--build", root .. "/" .. BUILD_DIR, "--parallel" }, function(result, output)
+    run(root, { "cmake", "--build", root .. "/" .. BUILD_DIR, "--parallel" }, function(result, output, seconds)
       local ok = result.code == 0
       if ok then
         vim.fn.setqflist({}, " ", { title = "cmake build", items = {} })
-        notify "Build finished"
+        notify(("Build succeeded in %.1fs"):format(seconds))
       else
         local count = set_quickfix(root, output, "cmake build")
-        notify(("Build failed (%d errors or warnings in quickfix)"):format(count), vim.log.levels.ERROR)
+        if count == 0 then
+          -- A linker error or a CMake regeneration error has no file and line to parse.
+          scratch(vim.split(output, "\n"), "cmake build output")
+        end
+        notify(
+          ("Build failed in %.1fs (%d errors or warnings in quickfix)"):format(seconds, count),
+          vim.log.levels.ERROR
+        )
       end
       if on_done then
         on_done(ok)
@@ -226,7 +250,7 @@ end
 local function ctest(root, extra, on_done)
   local args = { "ctest", "--test-dir", root .. "/" .. BUILD_DIR, "--output-on-failure" }
   vim.list_extend(args, extra or {})
-  run(root, args, function(result, output)
+  run(root, args, function(result, output, seconds)
     -- ctest 4 prints "100% tests passed out of N" when nothing failed, and
     -- "P% tests passed, F tests failed out of N" otherwise.
     local failed, total = output:match "(%d+) tests failed out of (%d+)"
@@ -237,7 +261,7 @@ local function ctest(root, extra, on_done)
     end
     if failed and total then
       local passed = tonumber(total) - tonumber(failed)
-      local message = ("%d of %d tests passed"):format(passed, total)
+      local message = ("%d of %d tests passed in %.1fs"):format(passed, total, seconds)
       if tonumber(failed) > 0 then
         local count = set_quickfix(root, output, "ctest")
         scratch(vim.split(output, "\n"), "ctest output")
@@ -287,7 +311,8 @@ function M.test_named(root, names, on_done)
       end
       for _, name in ipairs(names) do
         if known[name] then
-          ctest(root, { "-R", "^" .. vim.pesc(name) .. "$" }, on_done)
+          -- ctest -R takes a regular expression, where a backslash escapes (Lua's % does not).
+          ctest(root, { "-R", "^" .. name:gsub("[%^%$%.%[%]%|%(%)%*%+%?%{%}\\]", "\\%0") .. "$" }, on_done)
           return
         end
       end
@@ -330,9 +355,16 @@ function M.programs(root)
   return found
 end
 
+-- Arguments are split on spaces, without shell quoting.
+---@param text? string
+---@return string[]
+function M.split_args(text)
+  return text and vim.split(vim.trim(text), "%s+", { trimempty = true }) or {}
+end
+
 function M.run_program(root, program, args)
   vim.cmd "botright new"
-  vim.fn.jobstart({ "/bin/sh", "-c", vim.fn.shellescape(program) .. " " .. (args or "") }, { term = true, cwd = root })
+  vim.fn.jobstart(vim.list_extend({ program }, M.split_args(args)), { term = true, cwd = root })
   vim.cmd "startinsert"
 end
 

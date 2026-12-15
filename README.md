@@ -139,9 +139,10 @@ Restart Neovim after pulling this configuration and let Lazy install `nvim-dap`.
 On another computer, run `:Lazy restore` and `:MasonInstallAll` first.
 The entry point is `lua/configs/dap.lua`; Python settings live in
 `lua/configs/dap/python.lua` and JavaScript/TypeScript settings in
-`lua/configs/dap/javascript.lua`. Shortcuts are in `lua/plugins/dap.lua`.
-It loads when opening Python, JavaScript, or TypeScript
-files (including JSX/TSX), or when using a debug shortcut.
+`lua/configs/dap/javascript.lua`, and C/C++ settings in `lua/configs/dap/cpp.lua`.
+Shortcuts are in `lua/plugins/dap.lua`. It loads when opening Python,
+JavaScript, TypeScript (including JSX/TSX), C, or C++ files, or when using a
+debug shortcut.
 
 Start Neovim from your Python project's root directory (`cd /path/to/project &&
 nvim main.py`), or use `:cd /path/to/project` inside Neovim. That directory is
@@ -368,7 +369,8 @@ C and C++ are formatted on save, and by `Space f m`, only when a `.clang-format`
 (or `_clang-format`) exists in the file's folder or above it. Without one, nothing
 is formatted: `clang-format`'s fallback style would rewrite most of a project that
 never used it, and the LSP fallback is turned off for C and C++ for the same
-reason. `Space f m` tells you when it skips a file.
+reason. CMake files are never formatted either: `neocmakelsp` would offer its own
+style. `Space f m` tells you when it skips a file.
 
 ### Debugging
 
@@ -387,6 +389,21 @@ lists only frames inside the project, and puts the cursor on the first of them.
 `Space d E` additionally pauses at every `throw`, caught or not; by default only
 uncaught failures stop. Debug builds come from `Space c c`: a plain configure has
 no `-g` and shows no source.
+
+### First session on frmcs-dmi
+
+1. `cd ~/Documents/frmcs-dmi && nvim modules/gateway_core/src/transport.cpp`.
+2. `Space c c`: configures `build/` and restarts `clangd`, which then reads `build/compile_commands.json`.
+3. `Space c t`: builds and runs the five CTest tests. Open the quickfix list with `:copen` if a failure was reported.
+4. `Space d b` on a line, then `Space d c` and **C++: debug a CTest test**.
+
+### If something does not work
+
+- `:LspInfo` (or `:checkhealth vim.lsp`) shows whether `clangd` is attached and with which flags. Without `build/compile_commands.json` it has no include paths; run `Space c c`.
+- After changing `CMakeLists.txt` or adding source files, run `Space c c` again so `clangd` sees them.
+- `:DapShowLog` shows adapter errors; `:MasonInstallAll` installs `codelldb` if it is missing.
+- A debug session without source lines usually means the project was configured without `-g`; run `Space c c`, which uses Debug.
+- `:ConformInfo` shows why a file was or was not formatted.
 
 ## Adding a debugging language
 
