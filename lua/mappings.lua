@@ -57,4 +57,11 @@ map("n", "<leader>um", function()
   vim.api.nvim_win_set_cursor(0, { 1, 0 })
 end, { desc = "Show messages in a new buffer" })
 
+map("n", "<leader>ip", function()
+  require("configs.image_preview").open()
+end, { desc = "Open image under cursor in Preview" })
+vim.api.nvim_create_user_command("ImagePreview", function()
+  require("configs.image_preview").open()
+end, { desc = "Open the image under the cursor in macOS Preview" })
+
 -- map({ "n", "i", "v" }, "<C-s>", "<cmd> w <cr>")

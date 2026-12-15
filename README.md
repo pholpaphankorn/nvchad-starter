@@ -330,6 +330,39 @@ for project-specific launch settings. Use `:DapShowLog` if a session cannot star
 3. Add its filetypes to the triggers in `lua/plugins/dap.lua`.
 4. Add its debugger package to `lua/configs/mason.lua` when needed.
 
+## Image and Markdown preview
+
+Apple Terminal cannot draw images (it supports neither Sixel, Kitty graphics nor
+iTerm2 inline images), so previews open in a separate window and nothing is drawn
+inside the buffer.
+
+| Shortcut | Action |
+| --- | --- |
+| `<leader>ip` or `:ImagePreview` | Open an image in macOS Preview |
+| `<leader>mp` | Toggle the Markdown preview in your default browser (Markdown buffers) |
+
+`Space i p` opens, in this order of precedence, the nvim-tree entry under the cursor,
+a Markdown image or link under the cursor, or the current buffer when it is an
+image. Relative Markdown links resolve against the document's folder, not Neovim's
+working directory; `http(s)` links open in the default browser. Missing files and
+formats Preview cannot open (such as `.txt` or `.svg`) show a message and launch
+nothing. `lua/configs/image_preview.lua` runs `open -a Preview <file>` with an
+argument list, so names with spaces or shell characters are safe.
+
+The Markdown preview uses [markdown-preview.nvim](https://github.com/iamcco/markdown-preview.nvim),
+which serves the rendered page locally and refreshes it as you edit; relative
+images work, including names with spaces. Its build step is `cd app && npm install`,
+so Node.js and npm must be installed (`:Lazy restore` runs it). `render-markdown.nvim`
+still renders Markdown inside the buffer. Run `:MarkdownPreviewStop` to stop the
+server if the browser tab was closed by hand.
+
+Headless tests (run from the repository root):
+
+```sh
+nvim --headless -u NONE -l tests/image_preview.lua
+MKDP_DIR=~/.local/share/nvim/lazy/markdown-preview.nvim nvim --headless -u NONE -l tests/markdown_preview_server.lua
+```
+
 ## Save changes
 
 ```sh
