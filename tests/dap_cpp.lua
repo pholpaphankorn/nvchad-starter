@@ -237,10 +237,12 @@ reset()
 
 -- A throw inside the standard library: its headers exist on disk but are not project frames.
 run "vector_at"
-wait(function() return next(records()) and only_record().state == "exception" end, "vector at pause")
+wait(function()
+  return next(records()) and only_record().state == "exception"
+end, "vector at pause")
 wait(float_window, "vector report")
 text = float_text()
-check(text:find("^std::out_of_range"), "library throw type: " .. text)
+check(text:find "^std::out_of_range", "library throw type: " .. text)
 check(text:find("vector_at.cpp:5", 1, true), "project frame listed: " .. text)
 check(not text:find("vector", 1, true) or not text:find("/v1/", 1, true), "no library header frames: " .. text)
 line, path = current_line()
