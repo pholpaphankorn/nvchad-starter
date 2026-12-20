@@ -412,7 +412,7 @@ no `-g` and shows no source.
 3. Add its filetypes to the triggers in `lua/plugins/dap.lua`.
 4. Add its debugger package to `lua/configs/mason.lua` when needed.
 
-## Image and Markdown preview
+## Image, Markdown, and HTML preview
 
 Apple Terminal cannot draw images (it supports neither Sixel, Kitty graphics nor
 iTerm2 inline images), so previews open in a separate window and nothing is drawn
@@ -422,6 +422,7 @@ inside the buffer.
 | --- | --- |
 | `<leader>ip` or `:ImagePreview` | Open an image in macOS Preview |
 | `<leader>mp` | Toggle the Markdown preview in your default browser (Markdown buffers) |
+| `<leader>oh` | Open the current HTML file in your default browser |
 
 `Space i p` opens, in this order of precedence, the nvim-tree entry under the cursor,
 a Markdown image or link under the cursor, or the current buffer when it is an
@@ -437,6 +438,9 @@ images work, including names with spaces. Its build step is `cd app && npm insta
 so Node.js and npm must be installed (`:Lazy restore` runs it). `render-markdown.nvim`
 still renders Markdown inside the buffer. Run `:MarkdownPreviewStop` to stop the
 server if the browser tab was closed by hand.
+
+`Space o h` opens the saved HTML file. Use `:w` before opening it to include your
+latest edits.
 
 Headless tests (run from the repository root):
 

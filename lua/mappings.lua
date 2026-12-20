@@ -64,6 +64,25 @@ vim.api.nvim_create_user_command("ImagePreview", function()
   require("configs.image_preview").open()
 end, { desc = "Open the image under the cursor in macOS Preview" })
 
+map("n", "<leader>oh", function()
+  if vim.bo.filetype ~= "html" or vim.bo.buftype ~= "" then
+    vim.notify("Open an HTML file first", vim.log.levels.WARN)
+    return
+  end
+
+  local path = vim.api.nvim_buf_get_name(0)
+  if vim.fn.filereadable(path) == 0 then
+    vim.notify("Save the HTML file before opening it in the browser", vim.log.levels.WARN)
+    return
+  end
+
+  vim.system({ "open", path }, { text = true }, vim.schedule_wrap(function(result)
+    if result.code ~= 0 then
+      vim.notify("Could not open HTML file in browser: " .. vim.trim(result.stderr or ""), vim.log.levels.ERROR)
+    end
+  end))
+end, { desc = "Open current HTML file in browser" })
+
 map({ "n", "x" }, "<leader>fm", function()
   require("configs.conform").format_buffer()
 end, { desc = "Format file (C and C++ only with a .clang-format)" })
